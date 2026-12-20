@@ -1,49 +1,87 @@
-# Diversification of spatial extreme risks under network aggregation
+# tailsync: diversification of spatial extreme risks under network aggregation
 
-Code for the paper "Diversification of spatial extreme risks under network aggregation: potential relief and
+Code for "Diversification of spatial extreme risks under network aggregation: potential relief and
 synchronization, with application to wildfire smoke exposure" by Nan Lin and Kenan Li (submitted to *Environmetrics*).
 
-The paper measures how much averaging a spatial hazard over a routine (exposure = time-weighted average of the hazard
-over the places people spend time) lowers the chance of an extreme exposure day. The relief factors into a
-*potential relief* and a *synchronization index*; the *synchronization curve* traces the index against the distance
-to a destination.
+People's exposure to a spatial hazard is a time-weighted average of the hazard over the places they spend time,
+`E = W S`. The package measures how much this averaging lowers the chance of an extreme exposure day, at each
+location's own return level, and splits that relief into a **potential relief** (what the routine would give if the
+hazard at the destinations were independent of the hazard at home) and a **synchronization index** (the share of
+the potential relief lost because extremes occur together). It also gives the **synchronization curve**, the index
+for a single destination at distance d, next to the extremogram.
 
-## Contents
+## Quick start
 
-| Folder | What it holds |
-|---|---|
-| `code/sim/` | Simulation study (Section 4). Uses synthetic routines only. |
-| `code/` | Application to California smoke with public LODES routines (Section 5), figures and tables. |
-| `inputs/` | Public tract centroids (`tracts.csv`) and the **synthetic** gravity-model routine (`baseline_od.csv`) used by the simulation. |
+```python
+import tailsync as ts
 
-The application also used licensed Veraset mobility data. The licence does not allow sharing the data or quantities
-derived from them, so the scripts that build the Veraset routine are not included, and results for that routine
-cannot be reproduced from this repository. Every script runs with the LODES routines.
+# S: n x T daily hazard (locations x days), season: length-T season labels (e.g. year), pop: length-n weights
+W = ts.routine_from_shares(home_ids, dest_ids, dwell_hours, ids)        # or routine_from_commuting / routine_at_distance
+res = ts.tail_diversification(S, W, season, pop=pop, r_years=(1, 3))
+print(res.summary)     # kappa_bar, potential_relief, realized_relief, relief_lost, rho_bar, with 95% intervals
+```
 
-## Data (not included; all public)
+The return levels and their bootstrap depend on the hazard record only. For several routines, compute them once and
+pass them in:
 
-| Data | Source | Used by |
+```python
+levels = ts.return_levels(S, season, (1, 3))
+boot = ts.bootstrap_levels(S, season, (1, 3), B=300, n_jobs=8)          # B x n GPD fits: the slow step
+for W in routines:
+    res = ts.tail_diversification(S, W, season, pop=pop, r_years=(1, 3), levels=levels, boot=boot)
+```
+
+## Building the routine W
+
+`w_ij` is the share of time residents of location `i` spend at location `j`; rows sum to 1 and are indexed like the
+rows of `S`.
+
+| Function | Input | Use |
 |---|---|---|
-| Daily smoke PM2.5 by tract, 2006–2020 | Childs et al. (2022), https://doi.org/10.7910/DVN/DJVMTV | `code/day1_build.py` → `data/S.npy` |
-| LODES7 origin–destination files, California | https://lehd.ces.census.gov/data/#lodes | `code/lodes_task.py`, `code/build_W_lodes.py` → `data/W_lodes_<year>.npz` |
-| ACS 2015–2019 tract population; TIGER/Line tract boundaries | U.S. Census Bureau | read from `../human-fire/data/processed/` (`acs_tract_ca.parquet`, `tracts_ca.geojson`) |
+| `routine_from_shares(home, dest, share, ids)` | long table of dwell hours, visits or device counts by home and destination | mobility data (the paper's Veraset routine) |
+| `routine_from_commuting(home, work, jobs, ids, pop)` | home-to-work job counts and population; 8 h a day, 5 days a week at work | LODES (the paper's public routine) |
+| `routine_at_distance(xy_km, home_share, d, K)` | coordinates and home shares | hypothetical routines ("how far is far enough?") |
 
-Some scripts read these files from sibling folders (`../human-fire/...`, `../smoke-mobility-sim/inputs/tracts.csv`);
-edit the paths at the top of a script, or place the files there.
+Locations with no data stay at home (`w_ii = 1`) and are left out of the population means.
 
-## Running
+## Examples
 
-Python 3.13 with numpy 2.x, scipy 1.18, pandas 3.x, matplotlib 3.11 (`pip install -r requirements.txt`).
+- `examples/example_synthetic.py` builds W in all three ways for 400 tracts, simulates a smoke-like hazard, and runs
+  the analysis and the synchronization curve. It needs no downloads and runs in under a minute.
+- `examples/example_california.py` runs the paper's California analysis with LODES routines from the raw
+  downloads (Childs et al. smoke data; LODES is downloaded by the script). With `--lodes-year 2019` it reproduces
+  the LODES results of the paper exactly: kappa-bar 0.986 (0.957–1.005) and rho-bar 0.918 (0.587–1.022) at the
+  1-year level, and the synchronization curve (e.g. 0.853 at 100 km, extremogram 0.553).
 
-- Simulation: `code/sim/submit_truth.sh`, `code/sim/submit_sim.sh`, `code/sim/submit_boot.sh` and
-  `code/sim/submit_curve.sh` submit Slurm arrays (set `PROJECT_DIR` to the project folder; the `.slurm` files hold
-  cluster-specific account and partition settings). `collect_*.py` summarize the replicates.
-- Application: `code/day1_build.py`, then `code/kappa_level.py lodes_2019 --refit` (after `code/boot_levels.py`),
-  `code/distance_routines.py` (hypothetical routines; `--K 1` for the synchronization curve),
-  `code/make_tables.py` and `code/make_figs.py`.
+## Data (not included; all public except Veraset)
 
-Seeds are fixed in each script.
+| Data | Source |
+|---|---|
+| Daily smoke PM2.5 by tract, 2006–2020 | Childs et al. (2022), https://doi.org/10.7910/DVN/DJVMTV |
+| LODES7 origin–destination files, California | https://lehd.ces.census.gov/data/#lodes |
+| Tract centroids (TIGER/Line) and ACS 2015–2019 population | included as `inputs/tract_centroids_pop.csv` |
 
-## Licence
+The paper also used licensed Veraset mobility data. The licence does not allow sharing the data or quantities
+derived from them, so the Veraset results cannot be reproduced here; with access to such data, build the routine with
+`routine_from_shares` and run the same function.
 
-MIT (see `LICENSE`).
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| `tailsync/` | the package: `levels.py` (GPD return levels, season-block bootstrap), `core.py` (estimators, curve), `routines.py` (W) |
+| `examples/` | the two worked examples |
+| `inputs/` | tract centroids and population; the **synthetic** routine table used by the simulation |
+| `code/sim/` | simulation study of the paper (Section 4), run on a Slurm cluster (`submit_*.sh`, set `PROJECT_DIR`) |
+| `code/` | the scripts that produced the paper's numbers, figures and tables (kept for provenance) |
+
+## Methods in brief
+
+Counting estimator at each location's GPD-fitted r-year level (runs-declustered excesses over the 90% quantile of
+positive days, run length 3); decoupled benchmark from shifting the destinations' record by whole seasons (default
+shifts at 1/5, 2/5, 3/5, 4/5 of the record); population-weighted means; season-block bootstrap with the levels refitted
+in every draw, percentile interval widened by `t_{Y-1,.975} sqrt(Y/(Y-1)) / 1.96`. Seasons should have equal length.
+
+## Requirements and licence
+
+Python ≥ 3.10 with numpy, scipy and pandas (`pip install -r requirements.txt`). MIT licence (see `LICENSE`).
