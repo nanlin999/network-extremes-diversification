@@ -1,7 +1,7 @@
-# tailsync: diversification of spatial extreme risks under network aggregation
+# tailsync: diversification of spatial extreme risks under human mobility
 
-Code for "Diversification of spatial extreme risks under network aggregation: potential relief and
-synchronization, with application to wildfire smoke exposure" by Nan Lin and Kenan Li (submitted to *Environmetrics*).
+Code for "Diversification of spatial extreme risks under human mobility: potential relief and
+synchronization, with application to wildfire smoke" by Nan Lin and Kenan Li (submitted to *Environmetrics*).
 
 People's exposure to a spatial hazard is a time-weighted average of the hazard over the places they spend time,
 `E = W S`. The package measures how much this averaging lowers the chance of an extreme exposure day, at each
