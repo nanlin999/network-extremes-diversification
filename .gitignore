@@ -1,0 +1,8 @@
+data/
+out/
+sim_out/
+restricted/
+logs/
+__pycache__/
+*.pyc
+.DS_Store
