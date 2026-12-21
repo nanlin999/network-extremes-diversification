@@ -71,7 +71,7 @@ def default_shifts(Y):
 
 
 def tail_diversification(S, W, season, pop=None, r_years=(1.0, 3.0), levels=None, refit=True, boot=None, B=300,
-                         shifts=None, chi_dest=None, seed=20261217, n_jobs=1):
+                         shifts=None, chi_dest=None, seed=20261217, n_jobs=1, within_season_days=None):
     """Potential relief, realized relief and synchronization of exposure E = W S at each location's r-year levels.
 
     Parameters
@@ -91,6 +91,9 @@ def tail_diversification(S, W, season, pop=None, r_years=(1.0, 3.0), levels=None
                Computed here if refit=True and boot is None (B x n GPD fits: slow for thousands of locations).
     B        : number of bootstrap draws when boot is computed here or refit=False.
     shifts   : season shifts for the decoupled benchmark (default: tailsync.core.default_shifts(Y)).
+    within_season_days : optional shifts in days (e.g. (-28, -14, 14, 28)) applied circularly within each season
+               instead of the season shifts. This benchmark keeps the season, so it removes only the co-occurrence
+               of extremes on the same days, not the tendency of an active season to be active everywhere.
     chi_dest : optional length-n array of one destination per location (-1 for none); then the pairwise tail
                dependence chi_i = P(S_dest > x_dest | S_i > x_i) is also counted, as for the synchronization curve.
     seed     : seed of the fixed-level bootstrap draws (refit=False).
@@ -115,6 +118,16 @@ def tail_diversification(S, W, season, pop=None, r_years=(1.0, 3.0), levels=None
     W = check_routine(W, n)
     pop = np.ones(n) if pop is None else np.asarray(pop, float)
     shifts = default_shifts(Y) if shifts is None else tuple(shifts)
+    if within_season_days is None:
+        perms = [np.roll(np.arange(T), -int(round(DPY * s))) for s in shifts]
+    else:
+        perms = []
+        for s in within_season_days:
+            perm = np.arange(T)
+            for y in range(Y):
+                idx = np.flatnonzero(yi == y)
+                perm[idx] = np.roll(idx, -int(s))
+            perms.append(perm)
     if levels is None:
         levels = return_levels(S, season, r_years)
     levels = np.asarray(levels, float).reshape(n, R)
@@ -162,10 +175,10 @@ def tail_diversification(S, W, season, pop=None, r_years=(1.0, 3.0), levels=None
     del E
     cD = [np.zeros((n, Y)) for _ in range(R)]
     candD = []
-    for s in shifts:
-        D = wii[:, None] * S + Woff @ np.roll(S, -int(round(DPY * s)), axis=1)
+    for perm in perms:
+        D = wii[:, None] * S + Woff @ S[:, perm]
         for m in range(R):
-            cD[m] += counts(D, levels[:, m]) / len(shifts)
+            cD[m] += counts(D, levels[:, m]) / len(perms)
         if refit:
             candD.append(candidates(D))
         del D
@@ -249,7 +262,8 @@ def tail_diversification(S, W, season, pop=None, r_years=(1.0, 3.0), levels=None
     with np.errstate(invalid="ignore", divide="ignore"):
         rho_loc = (k_loc - d_loc) / (1 - d_loc)
     location = {"levels": levels, "kappa": k_loc, "kappa_dec": d_loc, "rho": rho_loc, "travels": travels}
-    settings = {"n": n, "T": T, "Y": Y, "shifts": shifts, "refit": refit, "B": len(draws),
+    settings = {"n": n, "T": T, "Y": Y, "shifts": shifts, "within_season_days": within_season_days,
+                "refit": refit, "B": len(draws),
                 "interval_factor": F, "r_years": r_years}
     return TailResult(summary, location, out, settings)
 
